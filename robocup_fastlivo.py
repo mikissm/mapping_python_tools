@@ -139,9 +139,9 @@ class FastLivoExportOrchestrator(Node):
         else:
             det_type = "hazmat_sign"
 
-        # (0,0,0) 또는 너무 먼 거리(3m 초과)는 depth 실패로 간주
+        # (0,0,0)은 TF/depth 실패 → 스킵. 3m 초과 필터는 world 좌표에 부적절 (C++ 측에서 처리됨)
         dist = (x**2 + y**2 + z**2) ** 0.5
-        if dist < 0.01 or dist > 3.0:
+        if dist < 0.01:
             return
 
         # PLY/GeoTIFF와 동일한 좌표계로 맞춤 (camera_init → RRL frame)
@@ -167,18 +167,18 @@ class FastLivoExportOrchestrator(Node):
         )
 
     def _cb_path(self, msg: NavPath):
-        if not self.is_running:
+        if not self.is_running or not msg.poses:
             return
-        # 마지막 포즈만 누적 (중간 포인트 중복 방지)
-        if not msg.poses:
-            return
-        pt = msg.poses[-1].pose.position
-        # PLY와 같은 좌표계 적용
-        if self.cfg.apply_rrl_frame:
-            x, y = -pt.y, pt.x
-        else:
-            x, y = pt.x, pt.y
-        self._path_points.append((x, y))
+        # FASTLIVO2는 매 프레임 전체 누적 경로를 publish → 최신 메시지로 전체 교체
+        pts = []
+        for pose in msg.poses:
+            pt = pose.pose.position
+            if self.cfg.apply_rrl_frame:
+                x, y = -pt.y, pt.x
+            else:
+                x, y = pt.x, pt.y
+            pts.append((x, y))
+        self._path_points = pts
 
     def start_mapping(self):
         if self.is_running:
