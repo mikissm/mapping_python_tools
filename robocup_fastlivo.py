@@ -63,6 +63,12 @@ class AppConfig:
     geotiff_start_x: float = 0.0
     geotiff_start_y: float = 0.0
 
+    # 천장/바닥 포인트 제거용 Z 필터 (단위: 미터)
+    # 로봇이 위로 기울어 천장이 찍히는 경우 z_max_filter를 낮게 설정
+    # None이면 필터 미적용
+    z_min_filter: Optional[float] = None   # 예: -0.3 (바닥 아래 노이즈 제거)
+    z_max_filter: Optional[float] = 2.0    # 예: 2.0 (천장 포인트 제거)
+
 
 def now_dt():
     return datetime.now()
@@ -444,6 +450,8 @@ class FastLivoExportOrchestrator(Node):
         start_time = fmt_time(self.start_dt)
         mission = self.cfg.mission
         apply_rrl = self.cfg.apply_rrl_frame
+        z_min_f = self.cfg.z_min_filter
+        z_max_f = self.cfg.z_max_filter
 
         if not pcd_path.is_file():
             raise FileNotFoundError(f"PCD not found: {pcd_path}")
@@ -574,6 +582,11 @@ class FastLivoExportOrchestrator(Node):
                     if apply_rrl:
                         x, y, z = (-y, x, z)
 
+                    if z_min_f is not None and z < z_min_f:
+                        continue
+                    if z_max_f is not None and z > z_max_f:
+                        continue
+
                     pts.append((x, y, z))
 
                     if use_color and cols is not None:
@@ -643,6 +656,11 @@ class FastLivoExportOrchestrator(Node):
                     if apply_rrl:
                         x, y, z = (-y, x, z)
 
+                    if z_min_f is not None and z < z_min_f:
+                        continue
+                    if z_max_f is not None and z > z_max_f:
+                        continue
+
                     pts.append((float(x), float(y), float(z)))
 
                     if use_color and cols is not None:
@@ -695,7 +713,10 @@ class FastLivoExportOrchestrator(Node):
                 for x, y, z in pts:
                     w.write(f"{x:.6f} {y:.6f} {z:.6f}\n")
 
-        self.get_logger().info(f"PLY written: {ply_path} (color={'yes' if cols is not None else 'no'})")
+        z_filter_str = f"z=[{z_min_f}, {z_max_f}]" if (z_min_f is not None or z_max_f is not None) else "none"
+        self.get_logger().info(
+            f"PLY written: {ply_path} | pts={len(pts)} | color={'yes' if cols is not None else 'no'} | z_filter={z_filter_str}"
+        )
 
     def _copy_to_usb(self):
         usb_base = Path(f"/media/{os.getenv('USER', 'beomsuchoi')}")
